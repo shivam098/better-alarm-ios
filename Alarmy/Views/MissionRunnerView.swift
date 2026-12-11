@@ -32,12 +32,7 @@ struct MissionRunnerView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.10, green: 0.09, blue: 0.16), Color(red: 0.20, green: 0.11, blue: 0.06)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+            MissionBackground()
 
             VStack(spacing: 20) {
                 header
@@ -311,34 +306,12 @@ struct MissionPreviewView: View {
 
     var body: some View {
         NavigationStack {
-            VStack {
-                if solved {
-                    ContentUnavailableView(
-                        "Nice",
-                        systemImage: "checkmark.circle.fill",
-                        description: Text("That's what you'll do at \(config.difficulty.displayName.lowercased()) difficulty.")
-                    )
-                } else {
-                    let completedStep = index
-                    MissionStepView(
-                        config: fallback ?? steps[index],
-                        challenges: challenges,
-                        onSolved: {
-                            guard completedStep == index, !solved else { return }
-                            fallback = nil
-                            if index + 1 < steps.count { index += 1 } else { solved = true }
-                        },
-                        onFailed: {
-                            message = $0.userMessage
-                            if case .sensorUnavailable = $0 { fallback = .default }
-                        },
-                        onFallback: { fallback = .default }
-                    )
-                    .id("\(index)-\((fallback ?? steps[index]).type.rawValue)")
-                    if let message { Text(message).font(.footnote).foregroundStyle(.orange) }
-                }
+            ZStack {
+                MissionBackground()
+
+                practice
+                    .padding()
             }
-            .padding()
             .navigationTitle("Practice")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -346,7 +319,54 @@ struct MissionPreviewView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .toolbarColorScheme(.dark, for: .navigationBar)
         }
+        // Mission views draw white on the ringing screen's dark backdrop, so
+        // Practice uses the same backdrop and stays dark in Light Mode. Not
+        // preferredColorScheme: from a sheet it turns the screens below dark too.
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var practice: some View {
+        VStack {
+            if solved {
+                ContentUnavailableView(
+                    "Nice",
+                    systemImage: "checkmark.circle.fill",
+                    description: Text("That's what you'll do at \(config.difficulty.displayName.lowercased()) difficulty.")
+                )
+            } else {
+                let completedStep = index
+                MissionStepView(
+                    config: fallback ?? steps[index],
+                    challenges: challenges,
+                    onSolved: {
+                        guard completedStep == index, !solved else { return }
+                        fallback = nil
+                        if index + 1 < steps.count { index += 1 } else { solved = true }
+                    },
+                    onFailed: {
+                        message = $0.userMessage
+                        if case .sensorUnavailable = $0 { fallback = .default }
+                    },
+                    onFallback: { fallback = .default }
+                )
+                .id("\(index)-\((fallback ?? steps[index]).type.rawValue)")
+                if let message { Text(message).font(.footnote).foregroundStyle(.orange) }
+            }
+        }
+    }
+}
+
+/// The dark backdrop missions are drawn on, while ringing and in Practice.
+struct MissionBackground: View {
+    var body: some View {
+        LinearGradient(
+            colors: [Color(red: 0.10, green: 0.09, blue: 0.16), Color(red: 0.20, green: 0.11, blue: 0.06)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .ignoresSafeArea()
     }
 }
 
