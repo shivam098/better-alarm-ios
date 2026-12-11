@@ -276,7 +276,8 @@ Version 1.0, build 1 (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
   clock in `AlarmyCore`).
 - `ITSAppUsesNonExemptEncryption = NO`: the only cryptography is SHA-256 hashing
   of alarm identifiers.
-- A 1024 × 1024 opaque app icon drawn by `tools/generate-app-icon.swift`.
+- The owner's "Sunny Rooster" app icon as a single-size 1024 × 1024 `AppIcon`
+  with Any (default), Dark and Tinted appearances.
 - App Intent titles and descriptions that never mention "iPhone" (App Store
   Connect rejects that with ITMS-90626).
 
@@ -322,7 +323,7 @@ better-alarm-ios/
 │
 ├── AlarmyTests/                 Coordinator and AlarmKit-mapping tests (iOS simulator)
 ├── AlarmyWidget/                Live Activity for the ringing alarm
-├── tools/                       Tone and app-icon generators
+├── tools/                       Tone generator
 ├── docs/                        PRD and architecture notes
 └── project.yml                  XcodeGen manifest — the project's source of truth
 ```
