@@ -10,6 +10,15 @@
     h1, h2 { line-height: 1.2; } h2 { margin-top: 2rem; }
     nav { margin-bottom: 2rem; } a { text-underline-offset: .15em; }
   </style>
+  <style id="walkthrough-style">
+    .walkthrough video { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #000; display: block; }
+    .walkthrough ol { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; padding: 0; margin: .75rem 0 0; }
+    .walkthrough button { font: inherit; font-size: .85rem; padding: .2rem .65rem; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: transparent; color: inherit; cursor: pointer; }
+    .walkthrough button span { opacity: .65; margin-right: .3rem; font-variant-numeric: tabular-nums; }
+    .walkthrough .note { font-size: .85rem; opacity: .75; }
+    .app-title { display: flex; align-items: center; gap: .9rem; }
+    .app-title img { width: 64px; height: 64px; border-radius: 22.37%; }
+  </style>
 </head>
 <body>
 <header><strong>Wake Up Kid</strong><nav aria-label="Product pages"><a href="privacy/">Privacy policy</a> · <a href="support/">Support</a></nav></header>
@@ -17,6 +26,24 @@
   <h1>Wake Up Kid</h1>
   <p>An alarm you can’t sleep through. Wake Up Kid for iPhone rings through Silent Mode and Focus, then asks you to finish a wake-up mission to prove you’re awake: solve math, remember a sequence, type a phrase, shake the phone, walk, do squats, photograph a spot you chose or scan a barcode.</p>
   <p>Every mission and difficulty is free. There are no accounts, ads or analytics, and everything stays on your iPhone.</p>
+  <!-- walkthrough:start -->
+  <section class="walkthrough" id="walkthrough">
+    <h2>Walkthrough</h2>
+    <video id="walkthrough-video" controls preload="none" playsinline poster="media/wake-up-kid-walkthrough-poster.jpg">
+      <source src="media/wake-up-kid-walkthrough.mp4" type="video/mp4">
+      <track kind="captions" src="media/wake-up-kid-walkthrough.vtt" srclang="en" label="English">
+      <a href="media/wake-up-kid-walkthrough.mp4">Download the walkthrough (MP4)</a>
+    </video>
+    <ol aria-label="Chapters"><li><button type="button" data-video="walkthrough-video" data-seek="4.2"><span>0:04</span>Set the time and days</button></li><li><button type="button" data-video="walkthrough-video" data-seek="17.6"><span>0:18</span>Prove you&#x27;re awake</button></li><li><button type="button" data-video="walkthrough-video" data-seek="25.4"><span>0:25</span>Try it before bed</button></li><li><button type="button" data-video="walkthrough-video" data-seek="40.7"><span>0:41</span>Stop isn&#x27;t the end</button></li><li><button type="button" data-video="walkthrough-video" data-seek="55.1"><span>0:55</span>Set for school days</button></li><li><button type="button" data-video="walkthrough-video" data-seek="65.1"><span>1:05</span>No surprises</button></li></ol>
+    <p class="note">1:21, recorded in the iOS Simulator from commit <code>5ee7697</code>. AlarmKit permission can’t be granted in the Simulator, so no alarm rings here; the mission is shown with Practice.</p>
+  </section>
+  <p><a href="https://shivam098.github.io/phone-memory-assistant/apps/">All apps</a></p>
+  <!-- walkthrough:end -->
 </main>
+<script>
+document.querySelectorAll('.walkthrough [data-seek]').forEach(b => b.addEventListener('click', () => {
+  const v = document.getElementById(b.dataset.video); v.currentTime = +b.dataset.seek; v.play();
+}));
+</script>
 </body>
 </html>
