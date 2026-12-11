@@ -150,7 +150,7 @@ struct AlarmEditorView: View {
         guard draft.missionGuard.isEnabled && draft.missionGuard.windowMinutes > 0 else {
             return "Without Mission Guard, pressing Stop on the lock screen silences this alarm even if you never got up."
         }
-        return "iOS always shows a Stop button that no app can remove. If you press it without finishing your mission, Alarmy comes back — for up to \(draft.missionGuard.windowMinutes) minutes."
+        return "iOS always shows a Stop button that no app can remove. If you press it without finishing your mission, Wake Up Kid comes back — for up to \(draft.missionGuard.windowMinutes) minutes."
     }
 
     private var snoozeSection: some View {

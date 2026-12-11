@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Alarmy</string>
+	<string>Wake Up Kid</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -20,8 +20,12 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
 	<key>NSAlarmKitUsageDescription</key>
-	<string>Alarmy needs permission to schedule alarms so they can ring through Silent Mode and Focus, and keep ringing until you have completed your wake-up mission.</string>
+	<string>Wake Up Kid schedules your alarms with iOS so they ring through Silent Mode and Focus, even when the app is closed, and keep coming back until you finish your wake-up mission.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Used only while registering a target or completing a camera mission. Images are processed on your device and never uploaded.</string>
 	<key>NSMotionUsageDescription</key>

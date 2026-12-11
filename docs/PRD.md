@@ -1,10 +1,10 @@
 # Product Requirements Document (PRD)
 
-## Alarmy (iOS) — The alarm that actually wakes you up
+## Wake Up Kid (iOS) — The alarm that actually wakes you up
 
 | Field | Value |
 |-------|-------|
-| **Product** | Alarmy — Mission Alarm for iOS |
+| **Product** | Wake Up Kid — Mission Alarm for iOS |
 | **Version** | 1.0 |
 | **Platform** | iOS / iPadOS (iPhone-first) |
 | **Source** | `SRS ALARMY.txt` |
@@ -16,16 +16,16 @@
 
 ## 1. Executive Summary
 
-Alarmy is an iOS alarm app built on a single promise:
+Wake Up Kid is an iOS alarm app built on a single promise:
 
 > **If a user sets an alarm because they genuinely need to wake up, the app does everything the operating system allows to get that person awake.**
 
-Ordinary alarms fail because dismissing them requires no consciousness — a half-asleep hand can silence a phone and the user will not remember doing it. Alarmy replaces "tap to dismiss" with **missions**: mental, visual, physical, and location-based tasks that must genuinely be completed before the alarm stops.
+Ordinary alarms fail because dismissing them requires no consciousness — a half-asleep hand can silence a phone and the user will not remember doing it. Wake Up Kid replaces "tap to dismiss" with **missions**: mental, visual, physical, and location-based tasks that must genuinely be completed before the alarm stops.
 
 Two decisions define the product:
 
 1. **Reliability over polish.** The alarm path is engineered as infrastructure. It works offline, with the app closed, with the screen locked, after a reboot, in Silent Mode, and in Focus.
-2. **The entire mission library is free.** Competitors gate the missions that actually work behind a subscription. Alarmy does not. A user gets the complete wake-up toolkit on day one.
+2. **The entire mission library is free.** Competitors gate the missions that actually work behind a subscription. Wake Up Kid does not. A user gets the complete wake-up toolkit on day one.
 
 ---
 
@@ -142,7 +142,7 @@ Until iOS 26, third-party apps could not schedule a real alarm. They faked one w
 
 **Requires:** `NSAlarmKitUsageDescription` in `Info.plist` and runtime authorization via `AlarmManager.shared.requestAuthorization()`. Users can revoke it in Settings at any time.
 
-Apple's own guidance notes AlarmKit is *not* a replacement for critical alerts or time-sensitive notifications. Alarmy uses it for exactly what it is designed for: a scheduled, permanent, user-consented wake-up alert.
+Apple's own guidance notes AlarmKit is *not* a replacement for critical alerts or time-sensitive notifications. Wake Up Kid uses it for exactly what it is designed for: a scheduled, permanent, user-consented wake-up alert.
 
 ### 6.2 The central design constraint — the mandatory Stop button
 
@@ -150,7 +150,7 @@ The AlarmKit alert always renders a **Stop** button. A user can therefore stop t
 
 **Resolution — the two-button model plus Mission Guard:**
 
-| Alert element | Alarmy binding |
+| Alert element | Wake Up Kid binding |
 |--------------|----------------|
 | **Primary (Stop)** | Labeled **"Stop"**. Stops audio, but resolves the alarm as `DISMISSED_UNVERIFIED`, **not** `COMPLETED`. |
 | **Secondary (custom)** | Labeled **"Start Mission"**. Custom `LiveActivityIntent` with `openAppWhenRun = true`; launches the mission runner. |
@@ -207,7 +207,7 @@ The app uses `CXCallObserver` to observe call state. It **never** attempts to se
 | **INT-5** VoIP calls | Same behavior wherever `CXCallObserver` reports the state. Where a VoIP app does not report to CallKit, the alarm behaves normally — documented as a known limitation. |
 | **INT-6** Missed-audio disclosure | The post-alarm summary states *"Your alarm was silenced by a phone call"* so the user is never left thinking the app failed. |
 
-**Explicit non-assumption:** Alarmy will not claim, in UI or marketing, that it can force sound over a call.
+**Explicit non-assumption:** Wake Up Kid will not claim, in UI or marketing, that it can force sound over a call.
 
 #### 6.4.2 Media, headphones, and audio routes (INT-7 … INT-10)
 
@@ -737,7 +737,7 @@ Tracked: delivery rate by tier, outcome distribution, time-to-complete by missio
 |---|----------|-------|--------|
 | Q1 | Minimum deployment target — iOS 26 only (clean, reliable, smaller market) vs iOS 18+ with a knowingly weaker Tier 2/3 path? **Recommendation: iOS 26.** | Product + Eng | High |
 | Q2 | Does AlarmKit impose an undocumented cap on pending alarms per app? Determines the watchdog chain length and the alarm soft cap. | Eng (empirical) | High |
-| Q3 | Should Alarmy apply for Critical Alerts as a Tier 2 reinforcement, accepting likely denial? | Product | Low |
+| Q3 | Should Wake Up Kid apply for Critical Alerts as a Tier 2 reinforcement, accepting likely denial? | Product | Low |
 | Q4 | Accessible completion path for Squat and Photo missions for users who cannot perform them — auto-substitute, or require explicit configuration? | Design + Accessibility | Medium |
 | Q5 | Is the 90-second overlap-merge window right, or should it be user-configurable? | Product | Low |
 | Q6 | If all missions are free, what funds development — optional cosmetic IAP, one-time unlock for sync, or ads outside the alarm path (ads in the wake-up flow are rejected outright)? | Business | High |
@@ -782,10 +782,10 @@ Tracked: delivery rate by tier, outcome distribution, time-to-complete by missio
 
 ## 16. Appendix — Apple Constraints Cheat Sheet
 
-| Constraint | Consequence for Alarmy |
+| Constraint | Consequence for Wake Up Kid |
 |-----------|------------------------|
 | AlarmKit alert always shows Stop | Mission Guard watchdog chain (§6.2) is mandatory, not optional |
-| `NSAlarmKitUsageDescription` required | Ship copy: "Alarmy needs alarm access so your alarm can ring even when your phone is silent." |
+| `NSAlarmKitUsageDescription` required | Ship copy: "Wake Up Kid schedules your alarms with iOS so they ring through Silent Mode and Focus, even when the app is closed, and keep coming back until you finish your wake-up mission." |
 | Custom alarm sound ≤30s, bundled | Sound library is local; no streaming at ring time |
 | Live Activity unavailable before first unlock post-reboot | Alarm must be fully functional with system UI alone |
 | Third-party apps cannot seize call audio | INT-1 … INT-6 design; explicit non-goal N1 |

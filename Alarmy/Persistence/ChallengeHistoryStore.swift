@@ -8,7 +8,7 @@ import AlarmyCore
 @MainActor
 final class ChallengeHistoryStore: ObservableObject {
 
-    private static let key = "com.alarmy.challenge-history"
+    private static let key = "dev.wakeupkid.challenge-history"
 
     @Published private(set) var history: RecentChallengeHistory
 

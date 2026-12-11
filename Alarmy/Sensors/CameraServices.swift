@@ -15,7 +15,7 @@ final class CameraSession: NSObject {
     private let session = AVCaptureSession()
     private let output = AVCaptureVideoDataOutput()
     private let metadataOutput = AVCaptureMetadataOutput()
-    private let queue = DispatchQueue(label: "com.alarmy.camera")
+    private let queue = DispatchQueue(label: "dev.wakeupkid.camera")
 
     private var frameHandler: ((CVPixelBuffer) -> Void)?
     private var codeHandler: ((String) -> Void)?
@@ -77,7 +77,7 @@ final class CameraSession: NSObject {
         case unavailable
 
         var errorDescription: String? {
-            "The camera isn't available. Alarmy will switch to a backup mission."
+            "The camera isn't available. Wake Up Kid will switch to a backup mission."
         }
     }
 }

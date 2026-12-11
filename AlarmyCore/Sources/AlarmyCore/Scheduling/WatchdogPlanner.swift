@@ -91,8 +91,10 @@ public struct WatchdogPlanner: Sendable {
 /// Prioritises pending system alarms when the app has more to schedule than the
 /// platform will accept (PRD REL-3).
 ///
-/// Priority order: alarms in the next 24 hours, then repeating alarms, then
-/// watchdogs belonging to more distant alarms.
+/// Priority order: alarms in the next 24 hours, their watchdogs, then every
+/// later alarm itself, and only then watchdogs belonging to more distant alarms.
+/// A missing distant watchdog is topped up the next time the app runs; a
+/// missing alarm is a missed wake-up.
 public struct SchedulingBudget: Sendable {
     public var capacity: Int
     public var calendar: Calendar
@@ -125,7 +127,7 @@ public struct SchedulingBudget: Sendable {
             // Lower is better.
             if imminent && !request.isWatchdog { return 0 }
             if imminent && request.isWatchdog { return 1 }
-            if request.isRepeating { return 2 }
+            if !request.isWatchdog { return 2 }
             return 3
         }
 

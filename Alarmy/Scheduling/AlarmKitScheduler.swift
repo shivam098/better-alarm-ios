@@ -60,19 +60,47 @@ actor AlarmKitScheduler: SystemAlarmScheduling {
 
     // MARK: - Scheduling
 
+    /// What this process last handed to AlarmKit per identifier. AlarmKit can't
+    /// report an alarm's configuration back, so this is how an unchanged alarm is
+    /// left alone while an edited one is replaced.
+    private var submitted: [UUID: Int] = [:]
+
     func schedule(_ requests: [SystemAlarmRequest]) async throws {
         guard await authorizationStatus() == .authorized else {
             throw SystemAlarmError.notAuthorized
         }
 
+        let now = Date()
+        let calendar = Calendar.autoupdatingCurrent
+        let existing = Dictionary(
+            ((try? manager.alarms) ?? []).map { ($0.id, $0.state) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
         var failures: [String] = []
-        for request in requests where request.fireDate > Date() {
+        for request in requests where request.fireDate > now {
+            let schedule = Self.alarmSchedule(for: request, now: now, calendar: calendar)
+            var hasher = Hasher()
+            hasher.combine(request)
+            hasher.combine(schedule)
+            let fingerprint = hasher.finalize()
+
+            if let state = existing[request.id] {
+                // Never disturb an alarm that is ringing right now.
+                if state == .alerting { continue }
+                if submitted[request.id] == fingerprint { continue }
+                // Replace rather than rely on how AlarmKit treats a reused
+                // identifier: the old timer must not survive an edit.
+                try? manager.cancel(id: request.id)
+            }
             do {
                 _ = try await manager.schedule(
                     id: request.id,
-                    configuration: configuration(for: request)
+                    configuration: configuration(for: request, schedule: schedule)
                 )
+                submitted[request.id] = fingerprint
             } catch {
+                submitted[request.id] = nil
                 // One bad alarm must not abort the whole chain: a missing
                 // watchdog is far better than an unscheduled primary alarm.
                 AlarmyLog.scheduling.error(
@@ -84,11 +112,28 @@ actor AlarmKitScheduler: SystemAlarmScheduling {
         if !failures.isEmpty { throw SystemAlarmError.schedulingFailed(failures.joined(separator: "; ")) }
     }
 
+    /// The next firing of a wall-clock alarm (and its Mission Guard chain) is
+    /// scheduled as a local time, so it still rings at 07:00 local if the phone
+    /// changes time zone before the app runs again (PRD TIM-1, E18). Everything
+    /// else is a fixed instant; see `WallClockSchedule`.
+    nonisolated static func alarmSchedule(
+        for request: SystemAlarmRequest,
+        now: Date,
+        calendar: Calendar
+    ) -> AlarmKit.Alarm.Schedule {
+        if request.followsWallClock,
+           let time = WallClockSchedule.nextLocalTime(of: request.fireDate, after: now, calendar: calendar) {
+            return .relative(.init(time: .init(hour: time.hour, minute: time.minute), repeats: .never))
+        }
+        return .fixed(request.fireDate)
+    }
+
     func cancel(ids: [UUID]) async {
         for id in ids {
             // `cancel` is synchronous and throwing; it throws for unknown ids,
             // which is a normal outcome during reconciliation.
             try? manager.cancel(id: id)
+            submitted[id] = nil
         }
     }
 
@@ -100,6 +145,11 @@ actor AlarmKitScheduler: SystemAlarmScheduling {
         // `alarms` is a throwing property.
         guard let alarms = try? manager.alarms else { return [] }
         return Set(alarms.map(\.id))
+    }
+
+    func alertingIdentifiers() async -> Set<UUID> {
+        guard let alarms = try? manager.alarms else { return [] }
+        return Set(alarms.filter { $0.state == .alerting }.map(\.id))
     }
 
     nonisolated func events() -> AsyncStream<SystemAlarmEvent> {
@@ -128,7 +178,8 @@ actor AlarmKitScheduler: SystemAlarmScheduling {
     // MARK: - Configuration assembly
 
     private func configuration(
-        for request: SystemAlarmRequest
+        for request: SystemAlarmRequest,
+        schedule: AlarmKit.Alarm.Schedule
     ) -> AlarmManager.AlarmConfiguration<AlarmyMetadata> {
 
         // All snoozes go through the coordinator so limits, shortening and
@@ -141,7 +192,7 @@ actor AlarmKitScheduler: SystemAlarmScheduling {
 
         return AlarmManager.AlarmConfiguration(
             countdownDuration: nil,
-            schedule: .fixed(request.fireDate),
+            schedule: schedule,
             attributes: attributes,
             // Stop runs OUR code. This is what makes it possible to record a
             // dismissal as `dismissedUnverified` instead of a completion, and to
@@ -223,7 +274,7 @@ struct StopAlarmIntent: LiveActivityIntent {
 /// the mission, so waking up is one tap away and dismissing is not.
 struct StartMissionIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Start Mission"
-    static var description = IntentDescription("Opens Alarmy and starts your wake-up mission.")
+    static var description = IntentDescription("Opens Wake Up Kid and starts your wake-up mission.")
     static var openAppWhenRun: Bool = true
 
     @Parameter(title: "Occurrence")

@@ -130,4 +130,28 @@ final class MissionGuardTests: XCTestCase {
         ]
         XCTAssertTrue(SchedulingBudget().prioritise(requests, now: now).isEmpty)
     }
+
+    func testBudgetKeepsEveryDistantAlarmBeforeAnyDistantWatchdog() {
+        let now = Date(timeIntervalSince1970: 1_780_000_000)
+        let budget = SchedulingBudget(capacity: 2)
+
+        let requests = [
+            SchedulingBudget.Request(
+                key: "repeating-watchdog-day2", fireDate: now.addingTimeInterval(48 * 3600 + 60),
+                isWatchdog: true, isRepeating: true
+            ),
+            SchedulingBudget.Request(
+                key: "one-time-day3", fireDate: now.addingTimeInterval(72 * 3600),
+                isWatchdog: false, isRepeating: false
+            ),
+            SchedulingBudget.Request(
+                key: "repeating-day5", fireDate: now.addingTimeInterval(120 * 3600),
+                isWatchdog: false, isRepeating: true
+            )
+        ]
+
+        // Losing a watchdog reopens the Stop loophole until the next top-up;
+        // losing the alarm itself is a missed wake-up.
+        XCTAssertEqual(budget.prioritise(requests, now: now).map(\.key), ["one-time-day3", "repeating-day5"])
+    }
 }

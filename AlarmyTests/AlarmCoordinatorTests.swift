@@ -1,6 +1,6 @@
 import XCTest
 import AlarmyCore
-@testable import Alarmy
+@testable import WakeUpKid
 
 @MainActor
 final class AlarmCoordinatorTests: XCTestCase {
@@ -13,6 +13,26 @@ final class AlarmCoordinatorTests: XCTestCase {
 
     override func tearDown() async throws {
         try FileManager.default.removeItem(at: directory)
+    }
+
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    /// The whole minute before now: an alarm that has just rung.
+    private var justRang: Date {
+        Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60 - 60)
+    }
+
+    /// Writes alarms as an earlier run left them. `AlarmStore.upsert` stamps
+    /// `updatedAt` with the current time; this keeps when each alarm was set.
+    private func seed(_ alarms: [Alarm]) throws -> AlarmStore {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(alarms).write(to: directory.appendingPathComponent("alarms.json"))
+        return AlarmStore(directory: directory)
     }
 
     private func fixture(_ alarm: Alarm) async -> (AlarmCoordinator, AlarmStore, TestScheduler, String) {
@@ -169,8 +189,12 @@ final class AlarmCoordinatorTests: XCTestCase {
         let calendar = Calendar.current
         let fired = try XCTUnwrap(calendar.date(byAdding: .minute, value: -1, to: Date()))
         let parts = calendar.dateComponents([.hour, .minute], from: fired)
-        let alarm = Alarm(hour: try XCTUnwrap(parts.hour), minute: try XCTUnwrap(parts.minute))
-        let (coordinator, store, scheduler, _) = await fixture(alarm)
+        let alarm = Alarm(hour: try XCTUnwrap(parts.hour), minute: try XCTUnwrap(parts.minute),
+                          updatedAt: fired.addingTimeInterval(-3600))
+        let store = try seed([alarm])
+        let scheduler = TestScheduler()
+        let coordinator = AlarmCoordinator(store: store, scheduler: scheduler)
+        await coordinator.bootstrap()
         let requests = AlarmRequestBuilder().requests(for: alarm, firingAt: fired)
         await store.setScheduledKeys(Set(requests.map(\.occurrenceKey)))
         try await scheduler.schedule(requests)
@@ -218,21 +242,205 @@ final class AlarmCoordinatorTests: XCTestCase {
         XCTAssertFalse(migratedIDs.contains(legacyID))
         XCTAssertTrue(migratedIDs.contains(primary.id))
     }
+
+    // MARK: - Permission
+
+    func testSavingTheFirstAlarmAsksForAlarmPermissionAndThenSchedulesIt() async {
+        let scheduler = TestScheduler()
+        await scheduler.setAuthorization(.notDetermined, afterPrompt: .authorized)
+        let coordinator = AlarmCoordinator(store: AlarmStore(directory: directory), scheduler: scheduler)
+        await coordinator.bootstrap()
+
+        let alarm = Alarm(hour: 6, minute: 45)
+        await coordinator.save(alarm)
+
+        let prompts = await scheduler.authorizationPrompts
+        XCTAssertEqual(prompts, 1)
+        let scheduled = await scheduler.allRequests()
+        XCTAssertTrue(scheduled.contains { $0.alarmID == alarm.id && $0.role == .primary })
+    }
+
+    func testPermissionTurnedOnInSettingsIsPickedUpWithoutRelaunching() async {
+        let scheduler = TestScheduler()
+        await scheduler.setAuthorization(.denied)
+        let coordinator = AlarmCoordinator(store: AlarmStore(directory: directory), scheduler: scheduler)
+        await coordinator.bootstrap()
+        let alarm = Alarm(hour: 6, minute: 45)
+        await coordinator.save(alarm)
+        var scheduled = await scheduler.allRequests()
+        XCTAssertTrue(scheduled.isEmpty)
+
+        await scheduler.setAuthorization(.authorized)
+        await coordinator.appBecameActive()
+
+        scheduled = await scheduler.allRequests()
+        XCTAssertTrue(scheduled.contains { $0.alarmID == alarm.id && $0.role == .primary })
+        XCTAssertTrue(coordinator.reliabilityIssues.isEmpty)
+    }
+
+    // MARK: - Lock Screen Stop and the app not running
+
+    func testLockScreenStopFromAColdLaunchKeepsTheGuardAndPlansTheWeekAhead() async throws {
+        let utc = self.utc
+        let fired = justRang
+        let parts = utc.dateComponents([.hour, .minute], from: fired)
+        let alarm = Alarm(hour: try XCTUnwrap(parts.hour), minute: try XCTUnwrap(parts.minute),
+                          repeatDays: Set(Weekday.allCases))
+        let store = try seed([alarm])
+        let scheduler = TestScheduler()
+        // An earlier run left only this firing and its chain on the system's timers.
+        let firing = AlarmRequestBuilder(calendar: utc).requests(for: alarm, firingAt: fired)
+        try await scheduler.schedule(firing)
+        await store.setScheduledKeys(Set(firing.map(\.occurrenceKey)))
+
+        // The system launches the app in the background only to run StopAlarmIntent:
+        // no scene, no `bootstrap`.
+        let coldLaunch = AlarmCoordinator(store: store, scheduler: scheduler, calendar: { utc })
+        await coldLaunch.handleStopPressed(occurrenceKey: firing[0].occurrenceKey)
+
+        let after = await scheduler.allRequests()
+        let now = Date()
+        for request in firing where request.role.isWatchdog && request.fireDate > now {
+            XCTAssertTrue(after.contains { $0.id == request.id }, "Stop must leave Mission Guard armed")
+        }
+        let upcoming = after.filter { $0.role == .primary && $0.fireDate > now }
+        XCTAssertEqual(upcoming.count, 7, "every day of the coming week must already be on the system's timers")
+        let outcome = await store.occurrence(key: firing[0].occurrenceKey)
+        XCTAssertEqual(outcome?.outcome, .dismissedUnverified)
+    }
+
+    func testOneTimeAlarmStoppedWithoutItsMissionDoesNotRingAgainTomorrow() async throws {
+        let calendar = Calendar.current
+        let soon = try XCTUnwrap(calendar.date(byAdding: .minute, value: 5, to: Date()))
+        let parts = calendar.dateComponents([.hour, .minute], from: soon)
+        let alarm = Alarm(hour: try XCTUnwrap(parts.hour), minute: try XCTUnwrap(parts.minute))
+        let (coordinator, _, scheduler, _) = await fixture(alarm)
+        let planned = await scheduler.allRequests()
+        let firing = try XCTUnwrap(planned.first { $0.alarmID == alarm.id && $0.role == .primary })
+
+        // Two hours later: it rang, was stopped from the Lock Screen and the
+        // guard window ran out, but the mission was never completed.
+        await coordinator.reconcile(now: firing.fireDate.addingTimeInterval(2 * 3600))
+
+        let remaining = await scheduler.allRequests()
+        XCTAssertFalse(remaining.contains { $0.alarmID == alarm.id }, "a one-time alarm rings once")
+        XCTAssertEqual(coordinator.alarms.first { $0.id == alarm.id }?.isEnabled, false)
+    }
+
+    func testOpeningTheAppWhileAnAlarmRingsShowsTheMissionInsteadOfSilencingIt() async throws {
+        let utc = self.utc
+        let fired = justRang
+        let parts = utc.dateComponents([.hour, .minute], from: fired)
+        let alarm = Alarm(hour: try XCTUnwrap(parts.hour), minute: try XCTUnwrap(parts.minute),
+                          repeatDays: Set(Weekday.allCases))
+        let store = try seed([alarm])
+        let scheduler = TestScheduler()
+        let firing = AlarmRequestBuilder(calendar: utc).requests(for: alarm, firingAt: fired)
+        try await scheduler.schedule(firing)
+        await store.setScheduledKeys(Set(firing.map(\.occurrenceKey)))
+        await scheduler.setAlerting([firing[0].id])
+
+        // Launched from the Home Screen icon, not from the alert.
+        let coordinator = AlarmCoordinator(store: store, scheduler: scheduler, calendar: { utc })
+        await coordinator.bootstrap()
+
+        XCTAssertEqual(coordinator.session?.occurrenceKey, firing[0].occurrenceKey)
+        let pending = await scheduler.pendingIdentifiers()
+        XCTAssertTrue(pending.contains(firing[0].id), "reconciliation must not cancel a ringing alarm")
+    }
+
+    // MARK: - Reconciliation
+
+    func testDeletedAlarmIsCancelledEvenWhenAnotherAlarmFailsToSchedule() async {
+        let keep = Alarm(name: "Keep", hour: 6, minute: 0)
+        let doomed = Alarm(name: "Doomed", hour: 8, minute: 30, repeatDays: Weekday.weekdays)
+        let (coordinator, _, scheduler, _) = await fixture(keep)
+        await coordinator.save(doomed)
+        var scheduled = await scheduler.allRequests()
+        XCTAssertTrue(scheduled.contains { $0.alarmID == doomed.id })
+
+        await scheduler.setFailure(true)
+        await coordinator.delete(doomed)
+
+        scheduled = await scheduler.allRequests()
+        XCTAssertFalse(scheduled.contains { $0.alarmID == doomed.id }, "a deleted alarm must never ring")
+        XCTAssertNotNil(coordinator.banner)
+    }
+
+    func testOverlappingReconcilesNeverLoseTrackOfAnAlarm() async throws {
+        let (coordinator, _, scheduler, _) = await fixture(Alarm(name: "First", hour: 6, minute: 0))
+        let second = Alarm(name: "Second", hour: 9, minute: 15)
+
+        await scheduler.delayNextSchedule(by: .milliseconds(300))
+        async let slowPass: Void = coordinator.reconcile()
+        try await Task.sleep(for: .milliseconds(50))
+        await coordinator.save(second)
+        await slowPass
+        await coordinator.delete(second)
+
+        let remaining = await scheduler.allRequests()
+        XCTAssertFalse(remaining.contains { $0.alarmID == second.id })
+    }
+
+    func testTimeZoneChangeKeepsTheLocalAlarmTimeWithoutDuplicates() async throws {
+        var zone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        let scheduler = TestScheduler()
+        let coordinator = AlarmCoordinator(store: AlarmStore(directory: directory), scheduler: scheduler, calendar: {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            return calendar
+        })
+        await coordinator.bootstrap()
+        let alarm = Alarm(hour: 7, minute: 0, repeatDays: Set(Weekday.allCases))
+        await coordinator.save(alarm)
+
+        zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        await coordinator.reconcile()
+
+        var newYork = Calendar(identifier: .gregorian)
+        newYork.timeZone = zone
+        let primaries = await scheduler.allRequests().filter { $0.alarmID == alarm.id && $0.role == .primary }
+        XCTAssertFalse(primaries.isEmpty)
+        for primary in primaries {
+            XCTAssertEqual(newYork.dateComponents([.hour, .minute], from: primary.fireDate), DateComponents(hour: 7, minute: 0))
+        }
+        XCTAssertEqual(Set(primaries.map { newYork.startOfDay(for: $0.fireDate) }).count, primaries.count,
+                       "one 07:00 per day, no leftovers from London")
+    }
 }
 
 private actor TestScheduler: SystemAlarmScheduling {
     private var requests: [UUID: SystemAlarmRequest] = [:]
     private var fails = false
     private var failsAfterFirst = false
+    private var status: SystemAlarmAuthorization = .authorized
+    private var statusAfterPrompt: SystemAlarmAuthorization = .authorized
+    private var alerting: Set<UUID> = []
+    private var nextScheduleDelay: Duration?
+    private(set) var authorizationPrompts = 0
     func setFailure(_ value: Bool) { fails = value }
     func setPartialFailure(_ value: Bool) { failsAfterFirst = value }
+    func setAuthorization(_ value: SystemAlarmAuthorization, afterPrompt: SystemAlarmAuthorization = .authorized) {
+        status = value
+        statusAfterPrompt = afterPrompt
+    }
+    func setAlerting(_ ids: Set<UUID>) { alerting = ids }
+    func delayNextSchedule(by delay: Duration) { nextScheduleDelay = delay }
     func allRequests() -> [SystemAlarmRequest] { Array(requests.values) }
     func seedLegacy(_ request: SystemAlarmRequest) {
         requests = [SystemAlarmRequest.legacyIdentifier(for: request.occurrenceKey): request]
     }
-    func authorizationStatus() async -> SystemAlarmAuthorization { .authorized }
-    func requestAuthorization() async -> SystemAlarmAuthorization { .authorized }
+    func authorizationStatus() async -> SystemAlarmAuthorization { status }
+    func requestAuthorization() async -> SystemAlarmAuthorization {
+        authorizationPrompts += 1
+        if status == .notDetermined { status = statusAfterPrompt }
+        return status
+    }
     func schedule(_ values: [SystemAlarmRequest]) async throws {
+        if let delay = nextScheduleDelay {
+            nextScheduleDelay = nil
+            try await Task.sleep(for: delay)
+        }
         if fails { throw SystemAlarmError.schedulingFailed("Test failure") }
         for request in values {
             requests[request.id] = request
@@ -240,7 +448,8 @@ private actor TestScheduler: SystemAlarmScheduling {
         }
     }
     func cancel(ids: [UUID]) async { for id in ids { requests[id] = nil } }
-    func stopRinging(id: UUID) async {}
+    func stopRinging(id: UUID) async { alerting.remove(id) }
     func pendingIdentifiers() async -> Set<UUID> { Set(requests.keys) }
+    func alertingIdentifiers() async -> Set<UUID> { alerting }
     nonisolated func events() -> AsyncStream<SystemAlarmEvent> { AsyncStream { $0.finish() } }
 }

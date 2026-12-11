@@ -18,16 +18,17 @@ public struct AlarmRequestBuilder: Sendable {
         self.horizonDays = horizonDays
     }
 
-    /// - Parameter occurrences: how many future firings of a repeating alarm to
-    ///   materialise. Repeating alarms are re-topped-up on every app launch and
-    ///   after every firing, so this only has to cover the gap between launches.
-    public func requests(for alarm: Alarm, from now: Date, occurrences: Int = 2) -> [SystemAlarmRequest] {
-        guard alarm.isEnabled else { return [] }
-
-        let calculator = AlarmScheduleCalculator(calendar: calendar)
-        let fireDates = calculator.nextFireDates(for: alarm, after: now, limit: occurrences)
-
-        return fireDates.flatMap { requests(for: alarm, firingAt: $0) }
+    /// Every firing after `now` that belongs on the system's timers.
+    ///
+    /// Repeating alarms are materialised `horizonDays` ahead and re-topped-up on
+    /// every launch, every firing the app hears about and every Lock Screen Stop,
+    /// so a week without opening the app still rings on every repeat day. A
+    /// one-time alarm yields only its single firing (see
+    /// `AlarmScheduleCalculator.pendingFireDates`).
+    public func requests(for alarm: Alarm, from now: Date) -> [SystemAlarmRequest] {
+        AlarmScheduleCalculator(calendar: calendar)
+            .pendingFireDates(for: alarm, after: now, horizonDays: horizonDays)
+            .flatMap { requests(for: alarm, firingAt: $0) }
     }
 
     public func requests(for alarm: Alarm, firingAt fireDate: Date) -> [SystemAlarmRequest] {
@@ -44,7 +45,8 @@ public struct AlarmRequestBuilder: Sendable {
                 soundID: alarm.soundID,
                 allowSnooze: alarm.snooze.isEnabled && !alarm.snooze.costsMission,
                 snoozeMinutes: alarm.snooze.duration,
-                isRepeating: alarm.isRepeating
+                isRepeating: alarm.isRepeating,
+                followsWallClock: alarm.scheduleMode == .wallClock
             )
         ]
 
@@ -62,7 +64,8 @@ public struct AlarmRequestBuilder: Sendable {
                 // them snooze it would reopen the loophole (PRD REL-2).
                 allowSnooze: false,
                 snoozeMinutes: alarm.snooze.duration,
-                isRepeating: alarm.isRepeating
+                isRepeating: alarm.isRepeating,
+                followsWallClock: alarm.scheduleMode == .wallClock
             )
         })
 

@@ -1,4 +1,4 @@
-# Alarmy — an alarm you cannot ignore
+# Wake Up Kid — an alarm you cannot ignore
 
 An iOS alarm app built around one idea: **pressing Stop should not be enough.**
 The alarm is only truly over once you have proved you are awake by completing a
@@ -10,7 +10,7 @@ Every mission is free. There is no paywall on waking up.
 
 > **Validation.** Run the core suite with `swift test` in `AlarmyCore`.
 > CI also builds the app against the iOS SDK and runs coordinator regression
-> tests on a simulator without signing. A green simulator run does not verify
+> tests on a simulator (`WakeUpKid` scheme) without signing. A green simulator run does not verify
 > real AlarmKit delivery, audio routing, permissions, camera or motion hardware.
 > Those still require an iPhone and the device checklist below.
 
@@ -23,8 +23,9 @@ Every mission is free. There is no paywall on waking up.
 - [Getting started on a Mac](#getting-started-on-a-mac)
 - [Running the tests (do this first)](#running-the-tests-do-this-first)
 - [Building and running the app](#building-and-running-the-app)
-- [The AlarmKit entitlement](#the-alarmkit-entitlement)
+- [AlarmKit permission](#alarmkit-permission)
 - [First build: what to expect](#first-build-what-to-expect)
+- [Release builds (TestFlight)](#release-builds-testflight)
 - [Repository layout](#repository-layout)
 - [The missions](#the-missions)
 - [Testing on a real device](#testing-on-a-real-device)
@@ -49,7 +50,7 @@ re-arm itself.
 
 The answer is **Mission Guard**:
 
-> When an alarm is created, Alarmy does not schedule one system alarm. It
+> When an alarm is created, Wake Up Kid does not schedule one system alarm. It
 > schedules a *chain* — the alarm itself, plus a series of follow-up system
 > alarms at +1, +3, +6, +10, +15 minutes and beyond. Pressing Stop dismisses
 > only the alert in front of you; the rest of the chain is untouched and the
@@ -87,7 +88,7 @@ The five invariants the test suite enforces:
 | **macOS** | Sequoia 15 or later (Tahoe 26 recommended) |
 | **Xcode** | **26.0 or later** — AlarmKit does not exist in earlier SDKs |
 | **Device** | A physical iPhone running **iOS 26.0 or later** |
-| **Apple Developer account** | Required — the App Group and the AlarmKit entitlement both need one |
+| **Apple Developer account** | Required for device and TestFlight builds — the App Group needs one |
 | **XcodeGen** | `brew install xcodegen` — the `.xcodeproj` is generated, not committed |
 
 > **The simulator is not enough.** AlarmKit alarms, Live Activities, Core Motion
@@ -113,7 +114,7 @@ make test
 make open
 ```
 
-`make open` runs `xcodegen generate` and then opens `Alarmy.xcodeproj`. The
+`make open` runs `xcodegen generate` and then opens `WakeUpKid.xcodeproj`. The
 project file is intentionally **not** committed — `project.yml` is the source of
 truth, which keeps diffs readable and avoids the merge conflicts that
 `project.pbxproj` is famous for.
@@ -134,7 +135,18 @@ no signing** — `AlarmyCore` is a plain Swift package.
 
 The suite includes backward-compatible decoding, saved combination/custom
 typing configuration, snooze rounds and the independent wake-check deadline.
-Coordinator integration tests run through the `Alarmy` Xcode scheme on iOS.
+Coordinator integration tests run through the `WakeUpKid` Xcode scheme on iOS:
+
+```bash
+make project
+xcodebuild test -project WakeUpKid.xcodeproj -scheme WakeUpKid \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO
+```
+
+They cover permission prompts, Lock Screen Stop from a cold launch, the week of
+repeating alarms planned ahead, one-time alarms that must not come back the next
+day, time-zone changes, overlapping reconciliation and how firings are handed
+to AlarmKit.
 
 What it verifies:
 
@@ -157,82 +169,68 @@ Neither substitutes for a signed, physical-device alarm test.
 
 Once `make test` is green:
 
-1. **Set your team.** Open `project.yml` and replace the `DEVELOPMENT_TEAM`
-   value with your 10-character Apple Developer Team ID (Xcode → Settings →
-   Accounts → your account → Team ID). Alternatively set it once in Xcode's
-   *Signing & Capabilities* tab after generating.
+1. **Team.** `project.yml` sets `DEVELOPMENT_TEAM: Y28582Q6WH` with automatic
+   signing. To build under another team, change it there (or in Xcode's
+   *Signing & Capabilities* tab after generating).
 
-2. **Choose a bundle identifier.** The default prefix is `com.alarmy`. If you
-   do not own that, search-and-replace it in `project.yml` — three targets use
-   it:
+2. **Identifiers.** Wake Up Kid owns these identifiers:
 
    | Target | Identifier |
    | --- | --- |
-   | App | `com.alarmy.app` |
-   | Widget extension | `com.alarmy.app.widget` |
-   | App Group | `group.com.alarmy.app` |
+   | App | `dev.wakeupkid.app` |
+   | Widget extension | `dev.wakeupkid.app.widget` |
+   | App Group | `group.dev.wakeupkid.app` |
 
-   The App Group string also appears in
-   `Alarmy/Resources/Alarmy.entitlements`,
-   `AlarmyWidget/AlarmyWidget.entitlements` and
-   `Alarmy/Persistence/AlarmStore.swift`. All three must match, or the widget
-   and the App Intents will silently read an empty alarm store.
+   The App Group string appears in `Alarmy/Resources/WakeUpKid.entitlements`,
+   `AlarmyWidget/WakeUpKidWidget.entitlements` and
+   `Alarmy/Persistence/AlarmStore.swift`. All three must match, or the store
+   silently falls back to a container the extension cannot read.
 
-3. **Create the App Group** in the Apple Developer portal (Certificates,
-   Identifiers & Profiles → Identifiers → App Groups) and attach it to both
-   bundle IDs.
+3. **App IDs and the App Group** are registered by Xcode's automatic signing
+   (`-allowProvisioningUpdates` on the command line) the first time you build
+   for a device or archive. They can also be created by hand under
+   Certificates, Identifiers & Profiles.
 
 4. **Regenerate and build:**
 
    ```bash
    make project
-   open Alarmy.xcodeproj
+   open WakeUpKid.xcodeproj
    ```
 
-   Select the `Alarmy` scheme, choose your connected iPhone, and run.
+   Select the `WakeUpKid` scheme, choose your connected iPhone, and run.
+
+Source folders keep their original names (`Alarmy/`, `AlarmyWidget/`,
+`AlarmyCore/`, `AlarmyTests/`); the targets, scheme, product and everything a
+user or Apple sees are Wake Up Kid.
 
 ---
 
-## The AlarmKit entitlement
+## AlarmKit permission
 
-AlarmKit needs **two separate permissions**, and it is easy to confuse them:
+AlarmKit needs no entitlement and no capability: there is no
+`com.apple.developer.alarmkit` key, and adding one makes provisioning fail. It
+needs two things:
 
-**1. The user's permission** — requested at runtime by the app, backed by the
-`NSAlarmKitUsageDescription` string in `Info.plist`. This already works; the
-app asks for it on first launch and the Settings screen shows the current
-status.
-
-**2. Apple's permission** — a managed entitlement your *team* must be granted.
-Alarms that ring through Silent Mode and Focus are a privileged capability, so
-Apple reviews who gets it.
-
-For development you can usually run on a device without step 2, but for
-TestFlight and the App Store you will need it. To request it, use the
-[Apple Developer entitlement request form](https://developer.apple.com/contact/request/)
-and describe the alarm use case.
-
-When it is granted, uncomment this block in
-`Alarmy/Resources/Alarmy.entitlements`:
-
-```xml
-<key>com.apple.developer.alarmkit</key>
-<true/>
-```
-
-> Do **not** uncomment it beforehand. Requesting an entitlement your profile
-> does not carry makes code signing fail with a confusing error.
+1. **`NSAlarmKitUsageDescription` in `Info.plist`.** Without it, or with an empty
+   string, AlarmKit refuses to schedule anything.
+2. **The person's permission, requested at runtime.** Wake Up Kid asks the first
+   time someone saves an alarm that should ring, explains a refusal, and
+   re-reads the permission every time it plans alarms, so turning it on later in
+   Settings takes effect the next time the app is opened. The Reliability Check
+   in Settings offers the same request and a link to Settings.
 
 Also note `NSSupportsAlarmInterruptions` in `Info.plist`. That is the key that
 stops a phone call silently swallowing your alarm — without it, an incoming call
 at 06:59 can mean you never hear 07:00.
 
-### What Alarmy deliberately does *not* use
+### What Wake Up Kid deliberately does *not* use
 
 **Critical Alerts.** It is the obvious tool for "an alert that ignores Silent
 Mode", and Apple routinely refuses it for alarm apps — it is reserved for
 medical and public-safety alerts. Designing around an entitlement you will not
 be granted is how alarm apps ship broken. AlarmKit provides the same
-break-through behaviour through a supported route, so Alarmy uses that and
+break-through behaviour through a supported route, so Wake Up Kid uses that and
 treats Critical Alerts as a non-goal.
 
 ---
@@ -266,6 +264,41 @@ redesign.
 
 ---
 
+## Release builds (TestFlight)
+
+Version 1.0, build 1 (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
+`project.yml`). The store build carries:
+
+- The App Group entitlement on both the app and the widget extension.
+- `PrivacyInfo.xcprivacy` in both bundles: no tracking, no collected data, and
+  the required-reason APIs the code uses — `UserDefaults` (CA92.1, plus 1C8F.1
+  for the App Group suite) and system boot time (35F9.1, the monotonic mission
+  clock in `AlarmyCore`).
+- `ITSAppUsesNonExemptEncryption = NO`: the only cryptography is SHA-256 hashing
+  of alarm identifiers.
+- A 1024 × 1024 opaque app icon drawn by `tools/generate-app-icon.swift`.
+- App Intent titles and descriptions that never mention "iPhone" (App Store
+  Connect rejects that with ITMS-90626).
+
+Archive and export an IPA without uploading it:
+
+```bash
+make project
+xcodebuild -project WakeUpKid.xcodeproj -scheme WakeUpKid -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/WakeUpKid.xcarchive \
+  -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath build/WakeUpKid.xcarchive \
+  -exportOptionsPlist ExportOptions.plist -exportPath build/export \
+  -allowProvisioningUpdates
+```
+
+`ExportOptions.plist` (git-ignored) sets `method` to `app-store-connect`,
+`destination` to `export`, `teamID` to `Y28582Q6WH` and `signingStyle` to
+`automatic`. Upload the IPA with Xcode's Organizer or Transporter once an App
+Store Connect record exists for `dev.wakeupkid.app`.
+
+---
+
 ## Repository layout
 
 ```
@@ -279,15 +312,17 @@ better-alarm-ios/
 │       └── Support/             Clock abstraction, seeded RNG
 │   └── Tests/                   7 test files — the real specification
 │
-├── Alarmy/                      The iOS app
+├── Alarmy/                      The iOS app (product: WakeUpKid)
 │   ├── App/                     Entry point, root view, scene-phase wiring
 │   ├── Scheduling/              AlarmKit isolation, request building, coordinator
 │   ├── Persistence/             App Group JSON store, challenge history
 │   ├── Sensors/                 Permissions, motion, camera, interruptions
 │   ├── Views/                   SwiftUI screens
-│   └── Resources/               Info.plist, entitlements, sounds
+│   └── Resources/               Info.plist, entitlements, privacy manifest, icon, sounds
 │
+├── AlarmyTests/                 Coordinator and AlarmKit-mapping tests (iOS simulator)
 ├── AlarmyWidget/                Live Activity for the ringing alarm
+├── tools/                       Tone and app-icon generators
 ├── docs/                        PRD and architecture notes
 └── project.yml                  XcodeGen manifest — the project's source of truth
 ```
@@ -382,6 +417,13 @@ Testing an alarm app is inherently awkward. Some practical advice:
 - **Test an incoming call.** Have someone call you a minute before the alarm.
   The alarm must still arrive.
 - **Reboot the phone** with an alarm pending, and confirm it still fires.
+- **Change the time zone** with the app force-quit (Settings → General → Date &
+  Time, turn off *Set Automatically*). The next alarm must still ring at its
+  local time, and opening the app shows one notice about the change.
+- **Leave a repeating alarm alone for a few days.** Stop it only from the Lock
+  Screen and never open the app; it must ring on every repeat day.
+- **Stop a one-time alarm without its mission** and let the guard run out. It
+  must not ring again the next day, and the list shows it switched off.
 - **Test the post-dismissal check separately.** Enable it, complete a mission,
   then force-quit the app. Stop the check alarm without confirming in-app and
   verify the already-scheduled re-alarm arrives. Repeat and confirm "I'm awake"
@@ -390,7 +432,7 @@ Testing an alarm app is inherently awkward. Some practical advice:
 
   ```bash
   xcrun devicectl device info details    # find your device
-  log stream --predicate 'subsystem == "com.alarmy.app"' --level debug
+  log stream --predicate 'subsystem == "dev.wakeupkid.app"' --level debug
   ```
 
 The Settings → Reliability screen inside the app lists anything that could stop
@@ -401,7 +443,7 @@ setting — in plain language.
 
 ## Privacy
 
-Alarmy has no account, no server, and no analytics.
+Wake Up Kid has no account, no server, and no analytics.
 
 - Alarms, history and statistics live in the App Group container on the device.
 - Camera frames for the squat and photo missions are processed **on device** and

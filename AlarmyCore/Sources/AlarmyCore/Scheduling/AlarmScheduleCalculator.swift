@@ -89,6 +89,29 @@ public struct AlarmScheduleCalculator: Sendable {
         return results
     }
 
+    /// The firings that should be on the system's timers after `date`.
+    ///
+    /// * A repeating alarm is materialised for `horizonDays` ahead, so it keeps
+    ///   ringing on its repeat days even if the app is not opened for a while.
+    /// * A one-time alarm rings once: at the first matching time after it was
+    ///   last saved. Once that has passed it is never rolled over to the next
+    ///   day, whether or not the mission was completed.
+    public func pendingFireDates(for alarm: Alarm, after date: Date, horizonDays: Int) -> [Date] {
+        guard alarm.isEnabled else { return [] }
+
+        switch alarm.scheduleMode {
+        case .absolute:
+            return nextFireDates(for: alarm, after: date, limit: 1)
+        case .wallClock where alarm.isRepeating:
+            let horizon = date.addingTimeInterval(TimeInterval(max(1, horizonDays)) * 24 * 60 * 60)
+            return nextFireDates(for: alarm, after: date, limit: max(1, horizonDays) + 1)
+                .filter { $0 <= horizon }
+        case .wallClock:
+            guard let only = nextFireDate(for: alarm, after: alarm.updatedAt), only > date else { return [] }
+            return [only]
+        }
+    }
+
     /// Next firings as idempotent occurrences.
     public func occurrences(for alarm: Alarm, after date: Date, limit: Int) -> [ScheduledOccurrence] {
         nextFireDates(for: alarm, after: date, limit: limit).map { fireDate in

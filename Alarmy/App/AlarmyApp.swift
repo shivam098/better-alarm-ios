@@ -27,8 +27,7 @@ struct AlarmyApp: App {
                 case .background:
                     await coordinator.noteAppLifecycle(.appBackgrounded)
                 case .active:
-                    await coordinator.noteAppLifecycle(.appForegrounded)
-                    await coordinator.reconcile()
+                    await coordinator.appBecameActive()
                 default:
                     break
                 }

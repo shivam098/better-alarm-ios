@@ -50,10 +50,19 @@ final class AlarmCoordinator: ObservableObject {
 
     private let store: AlarmStore
     private let scheduler: any SystemAlarmScheduling
-    private let builder: AlarmRequestBuilder
     private let permissions: PermissionManager
+    /// Read afresh on every use: a calendar captured at launch keeps the old time
+    /// zone after the phone travels, and would schedule 07:00 in the wrong place.
+    private let calendar: () -> Calendar
     private var eventTask: Task<Void, Never>?
+    private var timeZoneObserver: NSObjectProtocol?
     private var completingMission = false
+    /// Reconciliation passes run one at a time. Interleaved passes could each
+    /// record a different set of scheduled keys, and a key that is no longer
+    /// recorded can never be cancelled — a deleted alarm would keep ringing.
+    private var reconcileQueue: Task<Void, Never>?
+
+    private var builder: AlarmRequestBuilder { AlarmRequestBuilder(calendar: calendar()) }
 
     /// Conservative cap on simultaneously-pending system alarms. AlarmKit does
     /// not document a limit, so the app stays well inside any plausible one and
@@ -64,11 +73,11 @@ final class AlarmCoordinator: ObservableObject {
         store: AlarmStore = AlarmStore(),
         scheduler: (any SystemAlarmScheduling)? = nil,
         permissions: PermissionManager = PermissionManager(),
-        calendar: Calendar = .current
+        calendar: @escaping () -> Calendar = { Calendar.autoupdatingCurrent }
     ) {
         self.store = store
         self.scheduler = scheduler ?? AlarmKitScheduler()
-        self.builder = AlarmRequestBuilder(calendar: calendar)
+        self.calendar = calendar
         self.permissions = permissions
     }
 
@@ -77,15 +86,59 @@ final class AlarmCoordinator: ObservableObject {
     func bootstrap() async {
         authorization = await scheduler.authorizationStatus()
         deniedPermissions = await permissions.deniedPermissions()
+        observeTimeZoneChanges()
         await reload()
         await reconcile()
         observeSystemEvents()
+    }
+
+    /// Called whenever the app comes to the foreground.
+    func appBecameActive() async {
+        // The process may have been suspended across a time-zone change.
+        NSTimeZone.resetSystemTimeZone()
+        await noteAppLifecycle(.appForegrounded)
+        await reconcile()
     }
 
     func requestAlarmAuthorization() async {
         authorization = await scheduler.requestAuthorization()
         if authorization == .authorized {
             await reconcile()
+        }
+    }
+
+    /// Asks for alarm permission in context — the first time someone saves an
+    /// alarm that should ring — rather than leaving the alarm silently
+    /// unscheduled until they find the Reliability Check (PRD PRM-3).
+    private func ensureAlarmAuthorization(for alarm: Alarm) async {
+        guard alarm.isEnabled else { return }
+        authorization = await scheduler.authorizationStatus()
+        if authorization == .notDetermined {
+            authorization = await scheduler.requestAuthorization()
+        }
+        if authorization == .denied {
+            banner = "Alarms are turned off for Wake Up Kid, so this alarm can't ring. Turn them on in Settings."
+        }
+    }
+
+    /// PRD TIM-3: wall-clock alarms keep their local time in the new zone, with
+    /// one calm notice.
+    private func observeTimeZoneChanges() {
+        guard timeZoneObserver == nil else { return }
+        timeZoneObserver = NotificationCenter.default.addObserver(
+            forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in await self?.timeZoneDidChange() }
+        }
+    }
+
+    private func timeZoneDidChange() async {
+        NSTimeZone.resetSystemTimeZone()
+        await reconcile()
+        if alarms.contains(where: { $0.isEnabled && $0.scheduleMode == .wallClock }) {
+            let zone = TimeZone.current
+            let name = zone.localizedName(for: .generic, locale: .current) ?? zone.identifier
+            banner = "Time zone changed to \(name). Your alarms will ring at their set times here."
         }
     }
 
@@ -115,6 +168,7 @@ final class AlarmCoordinator: ObservableObject {
     func save(_ alarm: Alarm) async {
         await store.upsert(alarm)
         await reload()
+        await ensureAlarmAuthorization(for: alarm)
         await reconcile()
     }
 
@@ -146,13 +200,32 @@ final class AlarmCoordinator: ObservableObject {
 
     /// Rebuilds the entire set of system alarms from the stored alarms.
     ///
-    /// Run at launch, after every edit and after every firing. Because every
-    /// system alarm's identifier is derived deterministically from its
-    /// occurrence key, re-running this is idempotent: it can never produce a
-    /// duplicate alarm, no matter how many reboots, time-zone changes or sync
-    /// merges preceded it (PRD TIM-5, REL-6).
-    func reconcile(now: Date = Date()) async {
+    /// Run at launch, on every return to the foreground, after every edit, after
+    /// every firing and after a Lock Screen Stop. Because every system alarm's
+    /// identifier is derived deterministically from its occurrence key,
+    /// re-running this is idempotent: it can never produce a duplicate alarm, no
+    /// matter how many reboots, time-zone changes or sync merges preceded it
+    /// (PRD TIM-5, REL-6). Passes are serialised; see `reconcileQueue`.
+    func reconcile(now: Date? = nil) async {
+        let previous = reconcileQueue
+        let pass = Task { @MainActor [weak self] in
+            await previous?.value
+            await self?.performReconcile(now: now ?? Date())
+        }
+        reconcileQueue = pass
+        await pass.value
+    }
+
+    private func performReconcile(now: Date) async {
+        // An intent can launch the app in the background without `bootstrap`,
+        // and permission can change in Settings while the app is suspended:
+        // never plan from a stale view of either.
+        authorization = await scheduler.authorizationStatus()
+        await reload()
         guard authorization == .authorized else { return }
+
+        let builder = self.builder
+        await retireFinishedOneTimeAlarms(now: now, calendar: builder.calendar)
 
         let pendingChecks = await store.allWakeChecks()
         let allSnoozes = await store.allSnoozes()
@@ -176,6 +249,20 @@ final class AlarmCoordinator: ObservableObject {
                 builder.snoozeRequests(for: $0.alarm, parentKey: $0.parentKey, round: $0.round, firingAt: $0.fireDate)
             }
         let previousKeys = await store.scheduledOccurrenceKeys()
+
+        // An alarm ringing right now (say the app was opened from its icon rather
+        // than from the alert) gets its mission on screen, not a cancellation.
+        let alerting = await scheduler.alertingIdentifiers()
+        let ringingKeys = previousKeys.filter {
+            alerting.contains(SystemAlarmRequest.identifier(for: $0))
+                || alerting.contains(SystemAlarmRequest.legacyIdentifier(for: $0))
+        }
+        for key in ringingKeys.sorted() where session == nil {
+            if await store.occurrence(key: key)?.outcome == nil {
+                await beginSession(occurrenceKey: key)
+            }
+        }
+
         let unfinishedGuards = alarms.flatMap { alarm in
             builder.requests(for: alarm, from: now.addingTimeInterval(-TimeInterval(max(60, alarm.missionGuard.windowMinutes) * 60)))
                 .filter { $0.fireDate > now && previousKeys.contains($0.occurrenceKey) }
@@ -196,14 +283,29 @@ final class AlarmCoordinator: ObservableObject {
             liveChainKeys = Set(await store.keysInChain(parentKey: session.rootKey))
         }
 
-        let desiredKeys = Set((affordable + dynamic).map(\.occurrenceKey)).union(liveChainKeys)
+        let desiredKeys = Set((affordable + dynamic).map(\.occurrenceKey))
+            .union(liveChainKeys)
+            .union(ringingKeys)
 
         let staleIDs = previousKeys.subtracting(desiredKeys).flatMap {
             [SystemAlarmRequest.identifier(for: $0), SystemAlarmRequest.legacyIdentifier(for: $0)]
         }
+        var failure: Error?
         do {
             try await scheduler.schedule(affordable + dynamic)
-            await scheduler.cancel(ids: staleIDs)
+        } catch {
+            failure = error
+        }
+        // Alarms that were deleted, switched off or moved must go even when some
+        // other alarm failed to schedule; otherwise they would still ring.
+        await scheduler.cancel(ids: staleIDs)
+        if let failure {
+            // A batch can partially succeed. Track every possible identifier
+            // so deletion and the next reconciliation can still cancel it.
+            await store.setScheduledKeys(desiredKeys.union(previousKeys))
+            banner = (failure as? LocalizedError)?.errorDescription ?? "Some alarms couldn't be scheduled."
+            AlarmyLog.scheduling.error("Reconcile failed: \(failure.localizedDescription)")
+        } else {
             // Replace old timers before removing them: a failed migration must
             // leave the previous system alarm available.
             await scheduler.cancel(ids: Array(Set(previousKeys.map(SystemAlarmRequest.legacyIdentifier(for:)))))
@@ -213,16 +315,30 @@ final class AlarmCoordinator: ObservableObject {
                     "Scheduling budget trimmed \(wishlist.count - affordable.count) alarms"
                 )
             }
-        } catch {
-            // A batch can partially succeed. Track every possible identifier
-            // so deletion and the next reconciliation can still cancel it.
-            await store.setScheduledKeys(desiredKeys.union(previousKeys))
-            banner = (error as? LocalizedError)?.errorDescription ?? "Some alarms couldn't be scheduled."
-            AlarmyLog.scheduling.error("Reconcile failed: \(error.localizedDescription)")
         }
         if session == nil, let due = pendingChecks.first(where: { $0.checkAt <= now }) {
             await beginSession(occurrenceKey: now < due.deadline ? due.checkKey : due.reAlarmKey)
         }
+    }
+
+    /// A one-time alarm rings once — the editor promises "ring once, then turn
+    /// itself off". When its firing and Mission Guard window are over, switch it
+    /// off even if it was only stopped and never completed, so the toggle tells
+    /// the truth and nothing can re-arm it for the following day.
+    private func retireFinishedOneTimeAlarms(now: Date, calendar: Calendar) async {
+        let calculator = AlarmScheduleCalculator(calendar: calendar)
+        var retired = false
+        for alarm in alarms where alarm.isEnabled && !alarm.isRepeating
+            && alarm.scheduleMode == .wallClock && session?.alarm.id != alarm.id {
+            guard let firing = calculator.nextFireDate(for: alarm, after: alarm.updatedAt) else { continue }
+            let window = TimeInterval(alarm.isGuarded ? alarm.missionGuard.windowMinutes : 0) * 60
+            guard now > firing.addingTimeInterval(window + 60) else { continue }
+            var finished = alarm
+            finished.isEnabled = false
+            await store.upsert(finished)
+            retired = true
+        }
+        if retired { await reload() }
     }
 
     // MARK: - Firing
@@ -254,6 +370,13 @@ final class AlarmCoordinator: ObservableObject {
     /// promise is kept: the tone stops, the outcome is recorded honestly as
     /// `dismissedUnverified`, and the Mission Guard chain stays armed.
     func handleStopPressed(occurrenceKey: String) async {
+        await recordStop(occurrenceKey: occurrenceKey)
+        // The Lock Screen Stop may be the only time the app runs today: top up
+        // repeating alarms and re-plan for the current time zone while it can.
+        await reconcile()
+    }
+
+    private func recordStop(occurrenceKey: String) async {
         await beginSession(occurrenceKey: occurrenceKey)
         guard var current = session, current.occurrenceKey == occurrenceKey else { return }
         if occurrenceKey.contains("#wake-") {
@@ -633,7 +756,7 @@ enum ReliabilityIssue: Hashable, Identifiable {
     var detail: String {
         switch self {
         case .alarmPermissionMissing:
-            return "Alarmy needs permission to schedule alarms that break through Silent Mode and Focus."
+            return "Wake Up Kid needs permission to schedule alarms that break through Silent Mode and Focus."
         case .alarmPermissionDenied:
             return "Without this, your alarms will not sound when your phone is silenced. Turn it back on in Settings."
         case .platformTooOld:

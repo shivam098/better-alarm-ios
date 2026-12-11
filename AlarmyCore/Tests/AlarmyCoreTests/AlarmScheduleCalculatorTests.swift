@@ -180,4 +180,75 @@ final class AlarmScheduleCalculatorTests: XCTestCase {
             XCTAssertGreaterThan(dates[index], dates[index - 1])
         }
     }
+
+    // MARK: - What belongs on the system's timers
+
+    func testOneTimeAlarmRingsOnceAndIsNeverRolledOverToTheNextDay() {
+        let calendar = calendar("Europe/London")
+        let subject = AlarmScheduleCalculator(calendar: calendar)
+        let alarm = Alarm(hour: 7, minute: 0, updatedAt: date(calendar, 2026, 6, 10, 22, 0))
+
+        XCTAssertEqual(
+            subject.pendingFireDates(for: alarm, after: date(calendar, 2026, 6, 10, 23, 0), horizonDays: 7),
+            [date(calendar, 2026, 6, 11, 7, 0)]
+        )
+        // Stopped without the mission and never completed: it must not come back
+        // at 07:00 on the 12th.
+        XCTAssertEqual(
+            subject.pendingFireDates(for: alarm, after: date(calendar, 2026, 6, 11, 9, 0), horizonDays: 7),
+            []
+        )
+    }
+
+    func testRepeatingAlarmIsPlannedAWeekAheadSoItSurvivesTheAppNotBeingOpened() {
+        let calendar = calendar("Europe/London")
+        let subject = AlarmScheduleCalculator(calendar: calendar)
+        let now = date(calendar, 2026, 6, 8, 12, 0) // Monday
+
+        let daily = Alarm(hour: 7, minute: 0, repeatDays: Set(Weekday.allCases))
+        let dailyDates = subject.pendingFireDates(for: daily, after: now, horizonDays: 7)
+        XCTAssertEqual(dailyDates.first, date(calendar, 2026, 6, 9, 7, 0))
+        XCTAssertEqual(dailyDates.last, date(calendar, 2026, 6, 15, 7, 0))
+        XCTAssertEqual(dailyDates.count, 7)
+
+        let weekdays = Alarm(hour: 7, minute: 0, repeatDays: Weekday.weekdays)
+        let weekdayDates = subject.pendingFireDates(for: weekdays, after: now, horizonDays: 7)
+        XCTAssertEqual(
+            weekdayDates.map { calendar.component(.weekday, from: $0) },
+            [3, 4, 5, 6, 2] // Tue…Fri, then next Monday
+        )
+    }
+
+    // MARK: - Local-time schedules (PRD TIM-1, E18)
+
+    func testOnlyTheNextFiringOfALocalTimeIsHandedOverAsLocalTime() {
+        let london = calendar("Europe/London")
+        let now = date(london, 2026, 6, 10, 22, 0)
+
+        XCTAssertEqual(
+            WallClockSchedule.nextLocalTime(of: date(london, 2026, 6, 11, 7, 0), after: now, calendar: london),
+            LocalTime(hour: 7, minute: 0)
+        )
+        // "Next 07:00" would ring a day early for the firing after it.
+        XCTAssertNil(WallClockSchedule.nextLocalTime(of: date(london, 2026, 6, 12, 7, 0), after: now, calendar: london))
+        XCTAssertNil(WallClockSchedule.nextLocalTime(of: date(london, 2026, 6, 10, 21, 0), after: now, calendar: london))
+    }
+
+    func testLocalTimeIsNotUsedAcrossADaylightSavingTransition() {
+        let newYork = calendar("America/New_York")
+
+        // 01:30 happens twice on 2026-11-01; the calendar policy picks the first.
+        let fallBack = date(newYork, 2026, 11, 1, 1, 30)
+        XCTAssertNil(WallClockSchedule.nextLocalTime(of: fallBack, after: date(newYork, 2026, 10, 31, 22, 0), calendar: newYork))
+
+        // 02:30 does not exist on 2026-03-08 and was moved to 03:00.
+        let springForward = date(newYork, 2026, 3, 8, 3, 0)
+        XCTAssertNil(WallClockSchedule.nextLocalTime(of: springForward, after: date(newYork, 2026, 3, 7, 22, 0), calendar: newYork))
+
+        // The ordinary 07:00 alarm on the same morning is unaffected.
+        XCTAssertEqual(
+            WallClockSchedule.nextLocalTime(of: date(newYork, 2026, 3, 8, 7, 0), after: date(newYork, 2026, 3, 7, 22, 0), calendar: newYork),
+            LocalTime(hour: 7, minute: 0)
+        )
+    }
 }

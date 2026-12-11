@@ -9,7 +9,7 @@ build/
 *.xcscmblueprint
 
 # The Xcode project is generated from project.yml by XcodeGen.
-Alarmy.xcodeproj/
+WakeUpKid.xcodeproj/
 
 # Swift Package Manager
 .build/

@@ -14,7 +14,7 @@ import AlarmyCore
 ///   crash during a firing cannot lose the record of what happened.
 actor AlarmStore {
 
-    static let appGroupID = "group.com.alarmy.app"
+    static let appGroupID = "group.dev.wakeupkid.app"
 
     private let directory: URL
     private let alarmsURL: URL

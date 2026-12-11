@@ -80,8 +80,7 @@ struct AlarmListView: View {
         let calculator = AlarmScheduleCalculator()
         let now = Date()
         let next = coordinator.alarms
-            .filter(\.isEnabled)
-            .compactMap { calculator.nextFireDate(for: $0, after: now) }
+            .compactMap { calculator.pendingFireDates(for: $0, after: now, horizonDays: 7).first }
             .min()
 
         guard let next else { return nil }
@@ -161,7 +160,7 @@ private struct EmptyAlarmsView: View {
                 .foregroundStyle(.orange)
             Text("No alarms yet")
                 .font(.headline)
-            Text("Set one, pick a mission, and Alarmy will keep ringing until you've proved you're awake.")
+            Text("Set one, pick a mission, and Wake Up Kid will keep ringing until you've proved you're awake.")
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)

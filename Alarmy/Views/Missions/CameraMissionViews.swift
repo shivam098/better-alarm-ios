@@ -198,7 +198,7 @@ struct CodeMissionView: View {
 final class PhotoTargetStore: ObservableObject {
 
     private static let directoryName = "mission-targets"
-    private static let saltKey = "com.alarmy.target-salt"
+    private static let saltKey = "dev.wakeupkid.target-salt"
 
     @Published private(set) var identifiers: [String] = []
 

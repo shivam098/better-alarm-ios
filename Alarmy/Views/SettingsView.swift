@@ -61,7 +61,7 @@ struct SettingsView: View {
                     NavigationLink {
                         AboutView()
                     } label: {
-                        Label("About Alarmy", systemImage: "info.circle")
+                        Label("About Wake Up Kid", systemImage: "info.circle")
                     }
                 }
             }
@@ -118,7 +118,7 @@ struct ReliabilityCheckView: View {
                     }
                 }
 
-                Section("What Alarmy can and can't do") {
+                Section("What Wake Up Kid can and can't do") {
                     FactRow(
                         symbol: "checkmark",
                         text: "Rings through Silent Mode, Focus and Do Not Disturb.",
@@ -200,7 +200,7 @@ struct PrivacyView: View {
     var body: some View {
         List {
             Section {
-                Text("Alarmy works entirely on your device.")
+                Text("Wake Up Kid works entirely on your device.")
                     .font(.headline)
             }
 
@@ -236,7 +236,7 @@ struct AboutView: View {
                     Image(systemName: "alarm.waves.left.and.right")
                         .font(.system(size: 48))
                         .foregroundStyle(.orange)
-                    Text("Alarmy")
+                    Text("Wake Up Kid")
                         .font(.title2.weight(.semibold))
                     Text("An alarm you can't sleep through.")
                         .font(.subheadline)
@@ -249,10 +249,10 @@ struct AboutView: View {
             Section("How Mission Guard works") {
                 Text("""
                 iOS always shows a Stop button on an alarm, and no third-party app can remove it. \
-                So instead of trying to, Alarmy schedules a chain of follow-up alarms at the same time \
+                So instead of trying to, Wake Up Kid schedules a chain of follow-up alarms at the same time \
                 as your alarm. Finishing your mission cancels them. Pressing Stop does not.
 
-                That is the whole trick, and it is why Alarmy keeps working even if the app is closed, \
+                That is the whole trick, and it is why Wake Up Kid keeps working even if the app is closed, \
                 the phone is restarted, or you press Stop half-asleep.
                 """)
                 .font(.footnote)

@@ -38,6 +38,10 @@ public struct SystemAlarmRequest: Identifiable, Hashable, Sendable {
     public let allowSnooze: Bool
     public let snoozeMinutes: Int
     public let isRepeating: Bool
+    /// The alarm and its Mission Guard chain mean "this time on the local clock",
+    /// so the system may follow a time-zone change (PRD TIM-1). Snoozes and wake
+    /// checks are "N minutes from now" and must stay fixed instants.
+    public let followsWallClock: Bool
 
     public init(
         alarmID: UUID,
@@ -49,7 +53,8 @@ public struct SystemAlarmRequest: Identifiable, Hashable, Sendable {
         soundID: String,
         allowSnooze: Bool,
         snoozeMinutes: Int,
-        isRepeating: Bool
+        isRepeating: Bool,
+        followsWallClock: Bool = false
     ) {
         self.id = SystemAlarmRequest.identifier(for: occurrenceKey)
         self.alarmID = alarmID
@@ -62,6 +67,7 @@ public struct SystemAlarmRequest: Identifiable, Hashable, Sendable {
         self.allowSnooze = allowSnooze
         self.snoozeMinutes = snoozeMinutes
         self.isRepeating = isRepeating
+        self.followsWallClock = followsWallClock
     }
 
     /// Full-key digest: nearby suffixes must not collapse to the same timer.
@@ -117,9 +123,9 @@ public enum SystemAlarmError: Error, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .notAuthorized:
-            return "Alarmy doesn't have permission to schedule alarms yet."
+            return "Wake Up Kid doesn't have permission to schedule alarms yet."
         case .unavailable:
-            return "This device can't schedule reliable alarms. Alarmy needs iOS 26 or later."
+            return "This device can't schedule reliable alarms. Wake Up Kid needs iOS 26 or later."
         case .schedulingFailed(let detail):
             return "The alarm couldn't be scheduled: \(detail)"
         }
@@ -152,7 +158,15 @@ public protocol SystemAlarmScheduling: Sendable {
     /// Identifiers the system currently holds, used for reconciliation.
     func pendingIdentifiers() async -> Set<UUID>
 
+    /// Identifiers that are ringing right now. Reconciliation must never cancel
+    /// these: the person may have opened the app from its icon mid-alarm.
+    func alertingIdentifiers() async -> Set<UUID>
+
     /// A live stream of state changes, so the app can react when an alarm starts
     /// ringing while it is already open.
     func events() -> AsyncStream<SystemAlarmEvent>
+}
+
+public extension SystemAlarmScheduling {
+    func alertingIdentifiers() async -> Set<UUID> { [] }
 }

@@ -1,7 +1,7 @@
-name: Alarmy
+name: WakeUpKid
 
 options:
-  bundleIdPrefix: com.alarmy
+  bundleIdPrefix: dev.wakeupkid
   createIntermediateGroups: true
   deploymentTarget:
     iOS: "26.0"
@@ -15,7 +15,7 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: Y28582Q6WH
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -24,9 +24,11 @@ packages:
   AlarmyCore:
     path: AlarmyCore
 
+# Source folders keep their original names (Alarmy/, AlarmyWidget/,
+# AlarmyCore/); everything that ships or that Apple sees is Wake Up Kid.
 targets:
 
-  Alarmy:
+  WakeUpKid:
     type: application
     platform: iOS
     sources:
@@ -38,32 +40,34 @@ targets:
     dependencies:
       - package: AlarmyCore
         product: AlarmyCore
-      - target: AlarmyWidget
+      - target: WakeUpKidWidget
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.alarmy.app
-        PRODUCT_NAME: Alarmy
+        PRODUCT_BUNDLE_IDENTIFIER: dev.wakeupkid.app
+        PRODUCT_NAME: WakeUpKid
         INFOPLIST_FILE: Alarmy/Resources/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Alarmy/Resources/Alarmy.entitlements
+        CODE_SIGN_ENTITLEMENTS: Alarmy/Resources/WakeUpKid.entitlements
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
 
-  AlarmyTests:
+  WakeUpKidTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: AlarmyTests
     dependencies:
-      - target: Alarmy
+      - target: WakeUpKid
       - package: AlarmyCore
         product: AlarmyCore
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.wakeupkid.app.tests
 
-  AlarmyWidget:
+  WakeUpKidWidget:
     type: app-extension
     platform: iOS
     sources:
@@ -81,21 +85,24 @@ targets:
         product: AlarmyCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.alarmy.app.widget
-        PRODUCT_NAME: AlarmyWidget
+        PRODUCT_BUNDLE_IDENTIFIER: dev.wakeupkid.app.widget
+        PRODUCT_NAME: WakeUpKidWidget
         INFOPLIST_FILE: AlarmyWidget/Info.plist
-        CODE_SIGN_ENTITLEMENTS: AlarmyWidget/AlarmyWidget.entitlements
+        CODE_SIGN_ENTITLEMENTS: AlarmyWidget/WakeUpKidWidget.entitlements
         GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
 
 schemes:
-  Alarmy:
+  WakeUpKid:
     build:
       targets:
-        Alarmy: all
+        WakeUpKid: all
     run:
       config: Debug
     test:
       config: Debug
       targets:
-        - AlarmyTests
+        - WakeUpKidTests
+    archive:
+      config: Release

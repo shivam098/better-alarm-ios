@@ -1,10 +1,10 @@
 .PHONY: help test project open lint clean
 
 help:
-	@echo "Alarmy — make targets"
+	@echo "Wake Up Kid — make targets"
 	@echo ""
 	@echo "  make test      Run the AlarmyCore test suite (no Xcode project needed)"
-	@echo "  make project   Generate Alarmy.xcodeproj from project.yml"
+	@echo "  make project   Generate WakeUpKid.xcodeproj from project.yml"
 	@echo "  make open      Generate the project and open it in Xcode"
 	@echo "  make clean     Remove build artefacts and the generated project"
 
@@ -19,7 +19,7 @@ project:
 	xcodegen generate
 
 open: project
-	open Alarmy.xcodeproj
+	open WakeUpKid.xcodeproj
 
 clean:
-	rm -rf Alarmy.xcodeproj AlarmyCore/.build build DerivedData
+	rm -rf WakeUpKid.xcodeproj AlarmyCore/.build build DerivedData
